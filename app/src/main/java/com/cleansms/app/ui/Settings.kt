@@ -126,7 +126,7 @@ fun SettingsScreen(vm: MainViewModel, requestDefault: () -> Unit) {
             OutlinedButton(onClick = { vm.push(Screen.Blocked) }, modifier = Modifier.fillMaxWidth()) { Text("مسدودشده‌ها") }
 
             SectionTitle("درباره")
-            Text("نسخه 2.0.0", style = MaterialTheme.typography.bodySmall)
+            Text("نسخه 2.1.0", style = MaterialTheme.typography.bodySmall)
             Text(
                 "پیام‌های تصویری و چندرسانه‌ای (MMS) پشتیبانی نمی‌شوند. تشخیص مهم/تبلیغاتی روی دستگاه انجام می‌شود و داده‌ای ارسال نمی‌شود.",
                 style = MaterialTheme.typography.bodySmall

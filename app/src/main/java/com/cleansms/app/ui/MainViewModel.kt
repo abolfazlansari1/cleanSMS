@@ -143,12 +143,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val asc = list.sortedBy { it.date }
             byKey[key] = asc
             val isContact = names.containsKey(key)
+            val known = isContact || asc.any { !it.inbound }
             val rule = rules[key]
             var lastInbound: Category? = null
             for (m in asc) {
                 if (m.inbound) {
                     val auto = Classifier.classify(
-                        m.address, m.body, isContact, settings.spamKeywords, settings.importantKeywords
+                        m.address, m.body, known, settings.spamKeywords, settings.importantKeywords
                     )
                     val c = Classifier.applyRule(auto, rule)
                     catMap[m.id] = c

@@ -4,6 +4,9 @@ package com.cleansms.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,6 +42,7 @@ import com.cleansms.app.data.Group
 import com.cleansms.app.util.Jalali
 import com.cleansms.app.util.fa
 import com.cleansms.app.util.normalizeText
+import kotlinx.coroutines.launch
 
 @Composable
 fun AppRoot(vm: MainViewModel, requestDefault: () -> Unit) {
@@ -72,51 +76,81 @@ fun categoryColor(c: Category): Color = when (c) {
     Category.BLOCKED -> Color(0xFF475569)
 }
 
+private fun categoryLabel(c: Category): String? = when (c) {
+    Category.BANK -> "بانک"
+    Category.OTP -> "کد"
+    Category.OTHER -> "خدماتی"
+    Category.PROMO -> "تبلیغ"
+    else -> null
+}
+
 @Composable
 fun ConversationRow(c: Conversation, onClick: () -> Unit) {
     val color = categoryColor(c.lastCategory)
+    val first = c.title.firstOrNull { it.isLetter() }
+    val unread = c.unread > 0
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(46.dp).clip(CircleShape).background(color.copy(alpha = 0.15f)),
+            Modifier.size(48.dp).clip(CircleShape).background(color.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(categoryIcon(c.lastCategory), null, tint = color)
+            if (first != null && c.lastCategory == Category.PERSONAL) {
+                Text(first.uppercaseChar().toString(), color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            } else {
+                Icon(categoryIcon(c.lastCategory), null, tint = color, modifier = Modifier.size(24.dp))
+            }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                c.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = if (c.unread > 0) FontWeight.Bold else FontWeight.Medium,
-                style = MaterialTheme.typography.bodyLarge
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    c.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                val label = categoryLabel(c.lastCategory)
+                if (label != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        label,
+                        color = color,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.12f))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
             Text(
                 (if (!c.last.inbound) "شما: " else "") + c.last.body.replace('\n', ' '),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(
                 Jalali.listLabel(c.last.date),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (c.unread > 0) {
-                Spacer(Modifier.height(4.dp))
+            if (unread) {
+                Spacer(Modifier.height(6.dp))
                 Box(
-                    Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary)
-                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                    Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                        .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp).padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(fa(c.unread), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall)
                 }
@@ -144,125 +178,169 @@ fun DefaultBanner(onClick: () -> Unit) {
 }
 
 @Composable
+private fun PillChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .border(1.dp, if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
 fun HomeScreen(vm: MainViewModel, requestDefault: () -> Unit) {
     val snap by vm.snapshot.collectAsStateWithLifecycle()
     val isDefault by vm.isDefault.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var chip by rememberSaveable { mutableStateOf("ALL") }
     var menu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val groups = listOf(Group.IMPORTANT, Group.OTHER, Group.SPAM)
     val titles = listOf("مهم", "سایر", "تبلیغاتی")
-    val group = groups[tab]
-
-    BackHandler(enabled = searching) { searching = false; query = "" }
-
-    val list = remember(snap, group, chip, query) {
-        var l = snap.conversations[group].orEmpty()
-        if (group == Group.IMPORTANT && chip != "ALL") l = l.filter { it.lastCategory.name == chip }
-        val q = normalizeText(query).trim()
-        if (q.isNotEmpty()) {
-            l = l.filter { c ->
-                normalizeText(c.title).contains(q) || normalizeText(c.address).contains(q) ||
-                    snap.byKey[c.key].orEmpty().any { m ->
-                        snap.category[m.id]?.group == group && normalizeText(m.body).contains(q)
-                    }
-            }
-        }
-        l
-    }
+    val pager = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val totalUnread = snap.conversations[Group.IMPORTANT].orEmpty().sumOf { it.unread }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    if (searching) {
-                        TextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = { Text("جستجو") },
-                            singleLine = true,
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else Text("Clean SMS", fontWeight = FontWeight.Bold)
-                },
-                actions = {
-                    if (searching) {
-                        IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Filled.Close, "بستن") }
-                    } else {
-                        IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "جستجو") }
-                        Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "بیشتر") }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text("علامت‌گذاری همه به‌عنوان خوانده‌شده") }, onClick = {
-                                    menu = false; vm.markAllRead(group)
-                                })
-                                DropdownMenuItem(text = { Text("مسدودشده‌ها") }, onClick = {
-                                    menu = false; vm.push(Screen.Blocked)
-                                })
-                                DropdownMenuItem(text = { Text("تنظیمات") }, onClick = {
-                                    menu = false; vm.push(Screen.Settings)
-                                })
-                            }
-                        }
-                    }
-                }
-            )
-        },
         floatingActionButton = {
             FloatingActionButton(onClick = { vm.push(Screen.NewMessage()) }) { Icon(Icons.Filled.Add, "پیام جدید") }
         }
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            TabRow(selectedTabIndex = tab) {
-                groups.forEachIndexed { i, g ->
-                    val unread = snap.conversations[g].orEmpty().sumOf { it.unread }
-                    Tab(selected = tab == i, onClick = { tab = i }, text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(titles[i])
-                            if (unread > 0) {
-                                Spacer(Modifier.width(6.dp))
-                                Badge { Text(fa(if (unread > 99) 99 else unread)) }
-                            }
-                        }
-                    })
+        Column(Modifier.padding(pad).statusBarsPadding().fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("پیام‌ها", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (totalUnread > 0) fa(totalUnread) + " پیام مهم خوانده‌نشده" else "پیام مهم خوانده‌نشده‌ای نیست",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-            }
-            if (group == Group.IMPORTANT) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("ALL" to "همه", "PERSONAL" to "افراد", "BANK" to "بانک", "OTP" to "کدها").forEach { (k, label) ->
-                        FilterChip(selected = chip == k, onClick = { chip = k }, label = { Text(label) })
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "بیشتر") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("علامت‌گذاری این بخش به‌عنوان خوانده‌شده") }, onClick = {
+                            menu = false; vm.markAllRead(groups[pager.currentPage])
+                        })
+                        DropdownMenuItem(text = { Text("مسدودشده‌ها") }, onClick = {
+                            menu = false; vm.push(Screen.Blocked)
+                        })
+                        DropdownMenuItem(text = { Text("تنظیمات") }, onClick = {
+                            menu = false; vm.push(Screen.Settings)
+                        })
                     }
                 }
             }
-            LazyColumn(Modifier.fillMaxSize()) {
-                if (!isDefault) item { DefaultBanner(requestDefault) }
-                if (list.isEmpty()) {
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+            TextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("جستجو در پیام‌ها و مخاطبین") },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "پاک کردن") }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(28.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent
+                ),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+            // segmented tabs
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                groups.forEachIndexed { i, g ->
+                    val selected = pager.currentPage == i
+                    val unread = snap.conversations[g].orEmpty().sumOf { it.unread }
+                    Row(
+                        Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                            .clickable { scope.launch { pager.animateScrollToPage(i) } }
+                            .padding(vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            titles[i],
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        if (unread > 0) {
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                if (loading) "در حال بارگذاری…" else "پیامی در این بخش نیست",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                fa(if (unread > 99) 99 else unread),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.clip(CircleShape)
+                                    .background(if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
                             )
                         }
                     }
                 }
-                items(list, key = { it.key + "|" + it.group.name }) { c ->
-                    ConversationRow(c) { vm.push(Screen.Thread(c.key, c.group)) }
+            }
+            Spacer(Modifier.height(4.dp))
+            HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
+                val group = groups[page]
+                val list = remember(snap, group, chip, query) {
+                    var l = snap.conversations[group].orEmpty()
+                    if (group == Group.IMPORTANT && chip != "ALL") l = l.filter { it.lastCategory.name == chip }
+                    val q = normalizeText(query).trim()
+                    if (q.isNotEmpty()) {
+                        l = l.filter { c ->
+                            normalizeText(c.title).contains(q) || normalizeText(c.address).contains(q) ||
+                                snap.byKey[c.key].orEmpty().any { m ->
+                                    snap.category[m.id]?.group == group && normalizeText(m.body).contains(q)
+                                }
+                        }
+                    }
+                    l
                 }
-                item { Spacer(Modifier.height(88.dp)) }
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (!isDefault) item { DefaultBanner(requestDefault) }
+                    if (group == Group.IMPORTANT) {
+                        item {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("ALL" to "همه", "PERSONAL" to "افراد", "BANK" to "بانک", "OTP" to "کدها").forEach { (k, label) ->
+                                    PillChip(label, chip == k) { chip = k }
+                                }
+                            }
+                        }
+                    }
+                    if (list.isEmpty()) {
+                        item {
+                            Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    if (loading) "در حال بارگذاری…" else "پیامی در این بخش نیست",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    items(list, key = { it.key + "|" + it.group.name }) { c ->
+                        ConversationRow(c) { vm.push(Screen.Thread(c.key, c.group)) }
+                    }
+                    item { Spacer(Modifier.height(96.dp)) }
+                }
             }
         }
     }
